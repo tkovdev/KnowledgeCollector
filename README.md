@@ -34,33 +34,33 @@ service principal. It does not use an Azure client secret.
 
 ## Build and deploy (GitHub Actions)
 
-Two workflows build and deploy the project. Both are in `.github/workflows/`.
+Three workflows build and deploy the project. They are in `.github/workflows/`.
 
 | Workflow | File | Trigger | What it does |
 |----------|------|---------|--------------|
-| Build | `build.yml` | Pull request merged into `main`, or manual (**Actions** tab → **Build** → **Run workflow**) | Builds the API (`API/API.csproj`). Builds the Angular client and publishes the App (`App/App.csproj`), then uploads it as an artifact named `app`. |
-| Deploy App | `deploy-app.yml` | Automatically after a successful **Build** run | Downloads the `app` artifact and deploys it to the Azure App Service. |
+| Build | `build.yml` | Pull request merged into `main`, or manual (**Actions** tab → **Build** → **Run workflow**) | Publishes both services and uploads `api` and `app` artifacts. |
+| Deploy App | `deploy-app.yml` | Automatically after a successful **Build** run | Deploys the `app` artifact. |
+| Deploy API | `deploy-api.yml` | Automatically after a successful **Build** run | Deploys the `api` artifact. |
 
 Merging a pull request into `main` builds the merged commit; closing a pull request without merging
-does not build. You can also run **Build** manually. **Deploy App** starts on its own once either
-build succeeds. Because `workflow_run` workflows only run from the repository's default branch,
-`deploy-app.yml` must be merged there before it triggers. These workflows are not PR validation
-checks; the automatic build runs after the merge.
-
-Only the App (Angular client hosted by ASP.NET Core) is deployed. The API is built but not yet
-deployed.
+does not build. A manual **Build** or merged pull request publishes both services regardless of
+which files changed. After a successful Build, both deploy workflows run. If either build fails,
+neither service is deployed from that run. Because `workflow_run` workflows only run from the
+repository's default branch, both deploy workflows must be merged there before they trigger. These
+workflows are not PR validation checks; the automatic build runs after the merge.
 
 ### One-time setup
 
 **Azure**
 
-1. Create an App Service for the App with a **.NET 10** runtime stack.
-2. Enable basic authentication for deployment. New App Services have it off, and the publish profile
+1. Create separate App Services for the App and API with a **.NET 10** runtime stack. Configure the
+   API's Azure, MongoDB, and certificate settings in its App Service.
+2. Enable basic authentication for deployment on each App Service. New App Services have it off, and the publish profile
    download fails with "basic authentication is turned off" until it is on. Under
    **Settings** → **Configuration** → **General settings**, set **SCM Basic Auth Publishing
    Credentials** to **On** (also set **FTP Basic Auth Publishing Credentials** to **On** if the
    profile still won't download), then **Save**.
-3. Download the publish profile from the **Overview** page (**Get publish profile**).
+3. Download each publish profile from its **Overview** page (**Get publish profile**).
 
 **GitHub** (**Settings** → **Secrets and variables** → **Actions**)
 
@@ -71,13 +71,15 @@ job uses `Development`) can read that environment's values and repository values
 1. Create an environment named `Development` (**Settings** → **Environments** → **New
    environment**). Optionally add required reviewers there to gate deployments.
 2. Add these to the **`Development` environment** (**Environments** → `Development` →
-   **Environment secrets** / **Environment variables**). They are specific to the dev App Service
-   and are only read by the deploy job:
+   **Environment secrets** / **Environment variables**). They are specific to the dev App Services
+   and are only read by the deploy jobs:
 
    | Type | Name | Value |
    |------|------|-------|
    | Secret | `AZURE_WEBAPP_PUBLISH_PROFILE` | Full contents of the App Service publish profile |
    | Variable | `AZURE_WEBAPP_NAME` | App Service name |
+   | Secret | `AZURE_API_WEBAPP_PUBLISH_PROFILE` | Full contents of the API App Service publish profile |
+   | Variable | `AZURE_API_WEBAPP_NAME` | API App Service name |
 
 3. Add this as a **repository secret** (**Secrets and variables** → **Actions** → **Repository
    secrets**). The Build job has no environment, so it can't read environment secrets:
@@ -86,9 +88,8 @@ job uses `Development`) can read that environment's values and repository values
    |------|------|-------|
    | Secret | `API_CERTIFICATE_PFX_BASE64` | Base64-encoded private PFX used by the API (see below) |
 
-Adding another environment later (for example `Production`) with its own
-`AZURE_WEBAPP_PUBLISH_PROFILE` and `AZURE_WEBAPP_NAME` lets the same workflow deploy elsewhere
-without renaming anything.
+The deployment jobs currently target `Development`; deploying to another environment requires
+updating the workflows and configuring that environment's service names and publish profiles.
 
 **API certificate secret.** The API project includes `API/Certificates/knowledgecollector.pfx` in its
 build output. The file is intentionally excluded from source control, so the **Build** workflow
@@ -100,16 +101,19 @@ base64 -i API/Certificates/knowledgecollector.pfx | tr -d '\n'
 ```
 
 Keep both the PFX and its encoded value private.
+The API deployment artifact also contains the private PFX. Restrict repository and Actions artifact
+access accordingly and use an appropriate artifact retention policy.
 
 ### Deploying
 
 1. Merge a pull request into `main`, or open the repository's **Actions** tab, select **Build**,
    and choose **Run workflow**.
-2. When Build succeeds, **Deploy App** starts automatically. Track it in the same tab.
-3. Browse to the App Service URL to confirm the Angular client loads.
+2. When Build succeeds, **Deploy App** and **Deploy API** start automatically. Track them in the
+   same tab.
+3. Check both App Services to confirm the deployments work.
 
-If a deployment fails, check the **Deploy App** logs first. A missing `AZURE_WEBAPP_NAME`,
-`AZURE_WEBAPP_PUBLISH_PROFILE`, or `Development` environment is the most common cause.
+If a deployment fails, check the corresponding deploy workflow logs and verify the service's name,
+publish profile, and `Development` environment configuration.
 
 ## Configure and run the API
 

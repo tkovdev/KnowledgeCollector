@@ -5,6 +5,9 @@ on:
     workflows: [Build]
     types: [completed]
 
+permissions:
+  actions: read
+
 jobs:
   deploy:
     name: Deploy to Azure
