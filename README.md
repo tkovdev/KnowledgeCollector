@@ -61,16 +61,16 @@ Three workflows build and deploy the project. They are in `.github/workflows/`.
 
 | Workflow | File | Trigger | What it does |
 |----------|------|---------|--------------|
-| Build | `build.yml` | Pull request merged into `main`, or manual (**Actions** tab → **Build** → **Run workflow**) | Publishes both services and uploads `api` and `app` artifacts. |
+| Build | `build.yml` | Push to `main`, or manual (**Actions** tab → **Build** → **Run workflow**) | Publishes both services and uploads `api` and `app` artifacts. |
 | Deploy App | `deploy-app.yml` | Automatically after a successful **Build** run | Deploys the `app` artifact. |
 | Deploy API | `deploy-api.yml` | Automatically after a successful **Build** run | Deploys the `api` artifact. |
 
-Merging a pull request into `main` builds the merged commit; closing a pull request without merging
-does not build. A manual **Build** or merged pull request publishes both services regardless of
-which files changed. After a successful Build, both deploy workflows run. If either build fails,
+Pushing to `main`, including merging a pull request, builds the pushed commit; closing a pull request
+without merging does not build. A manual **Build** or push to `main` publishes both services regardless
+of which files changed. After a successful Build, both deploy workflows run. If either build fails,
 neither service is deployed from that run. Because `workflow_run` workflows only run from the
 repository's default branch, both deploy workflows must be merged there before they trigger. These
-workflows are not PR validation checks; the automatic build runs after the merge.
+workflows are not PR validation checks; the automatic build runs after the push to `main`.
 
 ### One-time setup
 
