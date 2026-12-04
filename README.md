@@ -7,7 +7,8 @@ and use them as context when forming questions. SharePoint links (`*.sharepoint.
 read through Microsoft Graph; other links are downloaded directly over HTTP(S).
 
 The API authenticates to Azure using an Entra ID application registration and a certificate-backed
-service principal. It does not use an Azure client secret.
+service principal. It does not use an Azure client secret. Incoming chat requests require a Microsoft
+Entra ID access token; the health check remains public.
 
 ## Requirements
 
@@ -21,8 +22,8 @@ service principal. It does not use an Azure client secret.
 
 ## Azure setup
 
-1. Create a single-tenant Entra ID app registration. No redirect URI is required; the API uses the
-   client-credentials flow.
+1. Create a single-tenant Entra ID app registration for the API. No redirect URI is required on
+   this registration; the API uses the client-credentials flow for outgoing calls.
 2. Create or obtain a PFX certificate for the app registration. Register its public certificate
    with the app, and keep the private PFX file out of source control.
 3. If the API needs to read SharePoint links, grant the app Microsoft Graph application permission
@@ -31,6 +32,28 @@ service principal. It does not use an Azure client secret.
    deployment name.
 5. Assign the app registration's service principal the `Cognitive Services OpenAI User` role on the
    Azure OpenAI resource.
+
+### Entra ID setup for incoming requests
+
+1. In the existing API app registration, under **Expose an API**, set an Application ID URI and
+   define a delegated scope such as `chat.access`. Record the full scope URI.
+2. Register the frontend as a separate single-page application in the same tenant, configure its
+   redirect URI, and grant it the API's delegated scope.
+3. The frontend must request the full scope URI and send the resulting **access token**, not an ID
+   token, as `Authorization: Bearer <access-token>`.
+
+The API uses the same registration's tenant and client ID for incoming token validation and outgoing
+certificate-based Azure and Graph calls. These are separate authentication flows.
+
+Chat actions require a valid access token for this API, but do not enforce a particular permission
+or distinguish users or client applications. Missing or invalid tokens receive 401. Microsoft.Identity.Web
+rejects tokens without any scope or role. Health checks and the development OpenAPI document are public;
+other endpoints require authentication by default. The Angular app does not yet sign users in or
+acquire tokens, so it cannot call protected chat endpoints until client integration is added.
+
+**Important:** Authentication does not yet isolate chat sessions by signed-in user. Existing session
+ownership is not derived from the token, so do not treat chat data as private between authenticated
+users until per-user authorization is implemented.
 
 ## Build and deploy (GitHub Actions)
 
@@ -118,14 +141,37 @@ publish profile, and `Development` environment configuration.
 ## Configure and run the API
 
 The API reads its configuration from `API/appsettings.json`, environment variables, or .NET User
-Secrets. User Secrets are recommended for local development. From the repository root, set the
-Entra ID and certificate settings:
+Secrets. User Secrets are recommended for local development. Configure the existing API app
+registration under `AzureAd`, for example alongside the other settings in
+`API/appsettings.Development.json`:
+
+```json
+{
+  "AzureAd": {
+    "Instance": "https://login.microsoftonline.com/",
+    "TenantId": "<tenant-id>",
+    "ClientId": "<api-application-client-id>",
+    "CertificateRelativePath": "<certificate-path>"
+  }
+}
+```
+
+Alternatively, configure these settings using User Secrets:
 
 ```sh
+dotnet user-secrets set "AzureAd:Instance" "https://login.microsoftonline.com/" --project API/API.csproj
 dotnet user-secrets set "AzureAd:TenantId" "<tenant-id>" --project API/API.csproj
-dotnet user-secrets set "AzureAd:ClientId" "<application-client-id>" --project API/API.csproj
+dotnet user-secrets set "AzureAd:ClientId" "<api-application-client-id>" --project API/API.csproj
 dotnet user-secrets set "AzureAd:CertificateRelativePath" "<certificate-path>" --project API/API.csproj
 ```
+
+Microsoft.Identity.Web validates its configuration when authentication is used; missing or invalid
+settings can cause protected requests to fail. If using a custom Application ID URI rather than the
+default, configure `AzureAd:Audience` as described in Microsoft's
+[API configuration guidance](https://learn.microsoft.com/en-us/entra/identity-platform/scenario-protected-web-api-app-configuration#using-a-custom-app-id-uri-for-a-web-api).
+In App Service, configure the same settings using double underscores, for example
+`AzureAd__ClientId`. The client ID and tenant ID are identifiers rather than client secrets.
+Existing `AzureAdB2C` settings are no longer used.
 
 `AzureAd:CertificateRelativePath` must resolve to the private PFX file relative to the API's
 application output directory. Ensure the file is available there when running the API; do not
@@ -150,6 +196,9 @@ dotnet run --project API/API.csproj --launch-profile https
 
 The API listens on `https://localhost:7191` and `http://localhost:5214`. In Development, its OpenAPI
 document is available at `/openapi/v1.json`.
+
+To validate the tenant configuration, request an Entra ID access token for the API's scope and
+call the running API.
 
 ## Run the Angular client
 
