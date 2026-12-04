@@ -26,9 +26,10 @@ To authorize API requests, configure both `AppInfo:ApiUri` as the absolute API b
 if there is no protected API yet. Do not include a query, fragment, credentials, or wildcard in
 the API base URL. The runtime configuration request bypasses interceptors.
 
-The MSAL guard is available for future protected routes, but the current landing page is public
-and does not automatically sign users in. Client-side guards do not replace API-side token
-validation and authorization.
+The landing page is public and does not automatically sign users in. The interview placeholder
+at `/#/interview` uses the MSAL redirect guard; configure the redirect URI as a public route such
+as the application root, without a URL fragment. Future interview routes must also use the guard.
+Client-side guards do not replace API-side token validation and authorization.
 
 From the repository root, install the client dependencies, build the client, and start the app:
 

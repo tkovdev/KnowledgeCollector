@@ -6,18 +6,8 @@
       Help capture how your team works. In an interview, you’ll be invited to share the
       processes and practical knowledge others can learn from.
     </p>
-    <a class="entry-link" href="#interview">Go to the interview <span aria-hidden="true">&rarr;</span></a>
+    <a class="entry-link" routerLink="/interview">Go to the interview <span aria-hidden="true">&rarr;</span></a>
   </header>
 
-  <section class="interview" id="interview" aria-labelledby="interview-heading">
-    <div class="interview__heading">
-      <p class="eyebrow">Your contribution</p>
-      <h2 id="interview-heading">Interview</h2>
-      <p>When the interview is ready, this is where you’ll share what you know.</p>
-    </div>
-    <div class="interview__status" role="status">
-      <h3>Not available yet</h3>
-      <p>The interview is not available yet. Please check back later.</p>
-    </div>
-  </section>
+  <router-outlet />
 </main>

@@ -1,6 +1,6 @@
 import { HTTP_INTERCEPTORS, provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
 import { ApplicationConfig, inject, Injector, provideAppInitializer, provideBrowserGlobalErrorListeners } from '@angular/core';
-import { provideRouter } from '@angular/router';
+import { provideRouter, withHashLocation } from '@angular/router';
 import {
   MSAL_GUARD_CONFIG, MSAL_INSTANCE, MSAL_INTERCEPTOR_CONFIG,
   MsalBroadcastService, MsalGuard, MsalInterceptor, MsalService,
@@ -14,7 +14,7 @@ import { msalGuardConfigFactory, msalInstanceFactory, msalInterceptorConfigFacto
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
-    provideRouter(routes),
+    provideRouter(routes, withHashLocation()),
     provideHttpClient(withInterceptorsFromDi()),
     { provide: MSAL_INSTANCE, useFactory: msalInstanceFactory, deps: [AppInfoService] },
     { provide: MSAL_GUARD_CONFIG, useFactory: msalGuardConfigFactory, deps: [AppInfoService] },
