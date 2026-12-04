@@ -1,24 +1,48 @@
 # Knowledge Collector client
 
-The Angular client lives in `App/ClientApp`. You can run it with Angular's development server or
-launch the ASP.NET Core app from VS Code.
+The Angular client lives in `App/ClientApp` and is served by the ASP.NET Core app.
 
-## Run locally with `ng serve`
+## Run locally
 
 Requirements: Node.js and npm.
 
-From the repository root, install the client dependencies and start the development server:
+The client loads its public runtime configuration from `/.info` before starting. Configure
+`AppInfo:ApiUri` and the `AppInfo:AzureAd` settings in the ASP.NET Core app, using
+environment variables or local configuration as appropriate. These values are sent to the
+browser, so do not put secrets in `AppInfo`. The client can access the loaded values through
+`AppInfoService.config`. If the request fails, startup fails and the error is logged to the
+browser console.
+
+MSAL Angular uses the runtime `AzureAd:ClientId`, `Authority` (or `TenantId` for a Microsoft
+Entra authority), `RedirectUri`, `KnownAuthorities`, and `Scopes`. Register the redirect URI as
+a single-page application redirect URI in Microsoft Entra. Leave `KnownAuthorities` empty unless
+the chosen authority requires it. Authentication uses redirects and session storage; redirect
+responses are handled before the app starts. Startup fails if the client ID or authority/tenant
+is missing, or redirect handling fails.
+
+To authorize API requests, configure both `AppInfo:ApiUri` as the absolute API base URL and
+`AzureAd:Scopes` as the API's delegated scopes. MSAL attaches access tokens to Angular
+`HttpClient` requests to that base URL and its descendants, not to other URLs. Leave both empty
+if there is no protected API yet. Do not include a query, fragment, credentials, or wildcard in
+the API base URL. The runtime configuration request bypasses interceptors.
+
+The MSAL guard is available for future protected routes, but the current landing page is public
+and does not automatically sign users in. Client-side guards do not replace API-side token
+validation and authorization.
+
+From the repository root, install the client dependencies, build the client, and start the app:
 
 ```sh
 cd App/ClientApp
 npm install
-npx ng serve
+npm run build
+cd ../..
+dotnet run --project App --launch-profile http
 ```
 
-Open [http://localhost:4200](http://localhost:4200). The server rebuilds the client when files
-change; stop it with `Ctrl+C`.
-
-This runs the Angular client only. It does not start the API.
+Open [http://localhost:5214](http://localhost:5214). Rebuild the client after making changes,
+or run `npm run watch` in a separate terminal. The Angular development server alone does not
+provide the required `/.info` endpoint. The app does not start the separate API.
 
 ## Run from VS Code
 
