@@ -1,41 +1,40 @@
 import { TestBed } from '@angular/core/testing';
+import { provideRouter, Router } from '@angular/router';
+import { MsalGuard } from '@azure/msal-angular';
+import { of } from 'rxjs';
 import { App } from './app';
+import { routes } from './app.routes';
+import { ChatApi } from './chat-api';
 
-describe('App', () => {
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
+describe('App routing', () => {
+  beforeEach(() => {
+    TestBed.configureTestingModule({
       imports: [App],
-    }).compileComponents();
+      providers: [
+        provideRouter(routes),
+        { provide: MsalGuard, useValue: { canActivate: () => true } },
+        { provide: ChatApi, useValue: { list: () => of([]) } },
+      ],
+    });
   });
 
-  it('should create the app', () => {
+  it('shows the landing page and navigates to the guarded interview page', async () => {
     const fixture = TestBed.createComponent(App);
-    const app = fixture.componentInstance;
-    expect(app).toBeTruthy();
-  });
-
-  it('should describe Knowledge Collector and the interview', async () => {
-    const fixture = TestBed.createComponent(App);
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/');
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('h1')?.textContent).toContain('Share the knowledge');
+    expect(page.textContent).toContain('processes and practical knowledge');
+    expect(page.querySelector('#interview h2')?.textContent).toContain('Interview');
+    const link = page.querySelector<HTMLAnchorElement>('a[href="/interviews"]');
+    expect(link?.textContent).toContain('Go to the interview');
+    expect(link?.tabIndex).toBe(0);
+    link?.click();
     await fixture.whenStable();
-    const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.textContent).toContain('Knowledge Collector');
-    expect(compiled.querySelector('h1')?.textContent).toContain('Share the knowledge');
-    expect(compiled.textContent).toContain('processes and practical knowledge');
-    expect(compiled.querySelector('#interview h2')?.textContent).toContain('Interview');
-  });
-
-  it('should link to the interview and explain its availability', async () => {
-    const fixture = TestBed.createComponent(App);
-    await fixture.whenStable();
-    const compiled = fixture.nativeElement as HTMLElement;
-    const entry = compiled.querySelector<HTMLAnchorElement>('a[href="#interview"]');
-    const interview = compiled.querySelector<HTMLElement>('#interview');
-
-    expect(entry?.textContent).toContain('Go to the interview');
-    expect(entry?.tabIndex).toBe(0);
-    expect(interview?.getAttribute('aria-labelledby')).toBe('interview-heading');
-    expect(interview?.querySelector('[role="status"]')?.textContent).toContain(
-      'The interview is not available yet',
-    );
+    fixture.detectChanges();
+    expect(router.url).toBe('/interviews');
+    expect(page.querySelector('h1')?.textContent).toContain('Your interviews');
+    expect(routes.find(route => route.path === 'interviews')?.canActivate).toContain(MsalGuard);
   });
 });
