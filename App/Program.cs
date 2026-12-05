@@ -1,8 +1,4 @@
-var builder = WebApplication.CreateBuilder(new WebApplicationOptions
-{
-    Args = args,
-    WebRootPath = "ClientApp/dist/browser"
-});
+var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers();
 
@@ -12,7 +8,5 @@ app.MapControllers();
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
-
-app.MapFallbackToFile("index.html");
 
 app.Run();
