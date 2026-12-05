@@ -1,0 +1,37 @@
+<main class="page">
+  <a routerLink="/" class="back-link">Back to home</a>
+  <h1>Your interviews</h1>
+  <p>Interviews are shown in the order they were last updated.</p>
+
+  <button class="primary" type="button" (click)="startUnavailable = true">Start new interview</button>
+  @if (startUnavailable) {
+    <p role="status">Starting a new interview is not available yet. Please check back later.</p>
+  }
+
+  <section aria-labelledby="list-heading">
+    <h2 id="list-heading">Existing interviews</h2>
+    @if (state() === 'loading') {
+      <p role="status">Loading your interviews…</p>
+    } @else if (state() === 'error') {
+      <div role="alert">
+        <p>We couldn’t load your interviews.
+          @if (authorizationError()) {
+            Check that you are signed in with an account that has access, or contact your administrator.
+          } @else {
+            Check your connection and try again.
+          }
+        </p>
+      </div>
+      <button type="button" (click)="load()">Retry</button>
+    } @else if (sessions().length === 0) {
+      <p>You don’t have any interviews yet.</p>
+    } @else {
+      <p>Opening interviews is not available yet. The list currently does not provide usable session IDs.</p>
+      <ol class="sessions">
+        @for (session of sessions(); track $index) {
+          <li>Interview {{ $index + 1 }}</li>
+        }
+      </ol>
+    }
+  </section>
+</main>

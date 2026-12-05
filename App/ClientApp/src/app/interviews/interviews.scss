@@ -1,0 +1,52 @@
+:host {
+  display: block;
+}
+
+.page {
+  width: min(100% - 2rem, 64rem);
+  margin: 0 auto;
+  padding: clamp(2rem, 6vw, 4rem) 0;
+}
+
+section {
+  margin-top: 2rem;
+  padding: clamp(1.25rem, 4vw, 2rem);
+  border: 1px solid #d5e0dc;
+  border-radius: 1rem;
+  background: #fff;
+}
+
+button {
+  padding: 0.8rem 1.2rem;
+  border: 1px solid #176051;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: #10483d;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.primary {
+  background: #176051;
+  color: #fff;
+}
+
+a {
+  color: #10483d;
+}
+
+a:focus-visible, button:focus-visible {
+  outline: 3px solid #172a3a;
+  outline-offset: 3px;
+}
+
+.sessions {
+  padding-left: 1.5rem;
+}
+
+.sessions li {
+  padding: 0.75rem 0;
+  border-bottom: 1px solid #d5e0dc;
+  overflow-wrap: anywhere;
+}
