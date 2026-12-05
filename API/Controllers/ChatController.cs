@@ -3,6 +3,7 @@ using Data.Mappers;
 using Mediator.Interfaces;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Identity.Web;
 using MongoDB.Bson;
 using Query.Chat;
 
@@ -18,6 +19,17 @@ namespace API.Controllers
         {
             _mediator = mediator;
         }
+
+        [HttpGet]
+        public async Task<IActionResult> ListExistingChats()
+        {
+            var userId = Guid.Parse(User.GetObjectId() ?? throw new NullReferenceException("UserId GUID not available"));
+            var existingChats = await _mediator.Send(new ListChatSessions(){UserId = userId});
+            if (existingChats is null)
+                return NotFound();
+
+            return Ok(existingChats);
+        } 
 
         [HttpGet("{sessionId}")]
         public async Task<IActionResult> GetChat([FromRoute] string sessionId)

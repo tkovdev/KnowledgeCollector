@@ -12,7 +12,8 @@ public class Session
     
     [BsonGuidRepresentation(GuidRepresentation.Standard)]
     public Guid UserId { get; set;}
-    
+    public DateTime Created { get; set; } = DateTime.Now;
+    public DateTime Updated { get; set; } = DateTime.Now;
     public List<SessionMessage> Messages { get; set; } = new List<SessionMessage>();
 }
 

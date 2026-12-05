@@ -13,6 +13,8 @@ public static class SessionMapper
         {
             Id = session.Id.ToString(),
             session.UserId,
+            session.Created,
+            session.Updated,
             session.Messages
         }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
     }
@@ -95,7 +97,6 @@ public static class SessionMapper
                 throw new NotSupportedException(
                     $"Message type '{message.GetType().Name}' is not supported.");
         }
-
         return stored;
     }
 

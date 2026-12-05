@@ -68,6 +68,8 @@ public class ContinueChatHandler : ICommandHandler<ContinueChat, ObjectId>
             .Select(SessionMapper.ToStored)
             .ToList();
 
+        session.Updated = DateTime.Now;
+
         await sessions.ReplaceOneAsync(
             x => x.Id == session.Id && x.UserId == command.UserId,
             session,
