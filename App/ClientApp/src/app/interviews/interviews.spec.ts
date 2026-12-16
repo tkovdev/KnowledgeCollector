@@ -37,6 +37,24 @@ describe('Interviews', () => {
     expect(result).toEqual(sessions);
   });
 
+  it('starts an interview and retains the returned session ID', () => {
+    let result: string | undefined;
+    TestBed.inject(ChatApi).start().subscribe(value => result = value);
+    const request = http.expectOne(url);
+    expect(request.request.method).toBe('POST');
+    request.flush({ sessionId: 'session-123' });
+    expect(result).toBe('session-123');
+  });
+
+  it('retrieves and parses interview history for the requested session', () => {
+    let result: unknown;
+    TestBed.inject(ChatApi).history('session-123').subscribe(value => result = value);
+    const request = http.expectOne(`${url}/session-123`);
+    expect(request.request.method).toBe('GET');
+    request.flush(JSON.stringify({ messages: [{ role: 'assistant', textParts: ['Welcome'] }] }));
+    expect(result).toEqual({ messages: [{ role: 'assistant', textParts: ['Welcome'] }] });
+  });
+
   it('shows loading and the returned interviews without claiming they can be opened', () => {
     const fixture = TestBed.createComponent(Interviews);
     fixture.detectChanges();
@@ -59,16 +77,91 @@ describe('Interviews', () => {
     expect(fixture.nativeElement.textContent).toContain('don’t have any interviews yet');
   });
 
-  it('explains that starting is not yet available', () => {
+  it('starts once, shows the opening conversation, and prevents duplicate activation', () => {
     const fixture = TestBed.createComponent(Interviews);
     fixture.detectChanges();
     http.expectOne(url).flush([]);
     const page = fixture.nativeElement as HTMLElement;
     const button = page.querySelector<HTMLButtonElement>('.primary')!;
-    expect(button.textContent).toContain('Start new interview');
     button.click();
     fixture.detectChanges();
-    expect(page.querySelector('[role="status"]')?.textContent).toContain('not available yet');
+    expect(page.querySelector('[role="status"]')?.textContent).toContain('Starting your interview');
+    expect(button.disabled).toBe(true);
+    fixture.componentInstance.startInterview();
+    const startRequests = http.match(request => request.url === url && request.method === 'POST');
+    expect(startRequests).toHaveLength(1);
+    startRequests[0].flush({ sessionId: 'session-123' });
+    expect(fixture.componentInstance.sessionId()).toBe('session-123');
+    http.expectOne(`${url}/session-123`).flush({
+      messages: [
+        { role: 'system', textParts: ['Internal instruction'] },
+        { role: 'assistant', textParts: ['Welcome to the interview.'] },
+      ],
+    });
+    fixture.detectChanges();
+    expect(page.textContent).toContain('Welcome to the interview.');
+    expect(page.textContent).not.toContain('Internal instruction');
+    expect(page.querySelector('.primary')).toBeNull();
+  });
+
+  it('distinguishes an empty interview history from a failed history request', () => {
+    const fixture = TestBed.createComponent(Interviews);
+    fixture.detectChanges();
+    http.expectOne(url).flush([]);
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.primary')!.click();
+    http.expectOne(request => request.url === url && request.method === 'POST')
+      .flush({ sessionId: 'session-empty' });
+    http.expectOne(`${url}/session-empty`).flush({ messages: [] });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('no conversation history yet');
+    expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('shows a retry and warns when the start outcome is unknown', () => {
+    const fixture = TestBed.createComponent(Interviews);
+    fixture.detectChanges();
+    http.expectOne(url).flush([]);
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.primary')!.click();
+    http.expectOne(request => request.url === url && request.method === 'POST')
+      .flush('Unavailable', { status: 503, statusText: 'Unavailable' });
+    fixture.detectChanges();
+
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('[role="alert"]')?.textContent).toContain('couldn’t start');
+    expect(page.querySelector('[role="alert"]')?.textContent).toContain('retrying may create another interview');
+    const retry = page.querySelector<HTMLButtonElement>('.primary')!;
+    expect(retry.textContent).toContain('Try starting again');
+    retry.click();
+    http.expectOne(request => request.url === url && request.method === 'POST')
+      .flush({ sessionId: 'session-retried' });
+    http.expectOne(`${url}/session-retried`).flush({ messages: [] });
+    fixture.detectChanges();
+    expect(fixture.componentInstance.sessionId()).toBe('session-retried');
+  });
+
+  it('retains the session ID and retries history without starting another interview', () => {
+    const fixture = TestBed.createComponent(Interviews);
+    fixture.detectChanges();
+    http.expectOne(url).flush([]);
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.primary')!.click();
+    http.expectOne(request => request.url === url && request.method === 'POST')
+      .flush({ sessionId: 'session-123' });
+    http.expectOne(`${url}/session-123`)
+      .flush('Unavailable', { status: 503, statusText: 'Unavailable' });
+    fixture.detectChanges();
+
+    const page = fixture.nativeElement as HTMLElement;
+    expect(fixture.componentInstance.sessionId()).toBe('session-123');
+    expect(page.querySelector('[role="alert"]')?.textContent).toContain('couldn’t load');
+    page.querySelector<HTMLButtonElement>('.conversation button')!.click();
+    fixture.detectChanges();
+    http.expectOne(`${url}/session-123`).flush({
+      messages: [{ role: 'assistant', textParts: ['Welcome back.'] }],
+    });
+    http.expectNone(request => request.url === url && request.method === 'POST');
+    fixture.detectChanges();
+    expect(fixture.componentInstance.sessionId()).toBe('session-123');
+    expect(page.textContent).toContain('Welcome back.');
   });
 
   it('shows a retrieval error and retries without showing an empty list', () => {
