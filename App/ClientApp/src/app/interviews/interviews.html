@@ -3,9 +3,48 @@
   <h1>Your interviews</h1>
   <p>Interviews are shown in the order they were last updated.</p>
 
-  <button class="primary" type="button" (click)="startUnavailable = true">Start new interview</button>
-  @if (startUnavailable) {
-    <p role="status">Starting a new interview is not available yet. Please check back later.</p>
+  @if (!sessionId()) {
+    <button class="primary" type="button" [disabled]="isStartBusy()" (click)="startInterview()">
+      {{ startState() === 'start-error' ? 'Try starting again' : 'Start new interview' }}
+    </button>
+  }
+  @if (startState() === 'starting') {
+    <p role="status">Starting your interview…</p>
+  } @else if (startState() === 'start-error') {
+    <div role="alert">
+      <p>We couldn’t start your interview. Please try again.
+        @if (startOutcomeUnknown()) {
+          We couldn’t confirm whether it started, so retrying may create another interview.
+        }
+      </p>
+    </div>
+  }
+
+  @if (sessionId()) {
+    <section class="conversation" aria-labelledby="conversation-heading">
+      <h2 id="conversation-heading">Your interview</h2>
+      @if (startState() === 'loading-history') {
+        <p role="status">Interview started. Loading the conversation…</p>
+      } @else if (startState() === 'history-error') {
+        <div role="alert">
+          <p>We couldn’t load this interview’s conversation. Your interview is still available.</p>
+        </div>
+        <button type="button" (click)="loadHistory()">Retry loading conversation</button>
+      } @else if (startState() === 'loaded' && messages().length === 0) {
+        <p role="status">Your interview is ready. There’s no conversation history yet.</p>
+      } @else if (startState() === 'loaded') {
+        @for (message of messages(); track $index) {
+          @if (message.role === 'assistant' || message.role === 'user') {
+            <article>
+              <h3>{{ message.role === 'assistant' ? 'Interviewer' : message.participantName || 'You' }}</h3>
+              @for (part of message.textParts; track $index) {
+                <p>{{ part }}</p>
+              }
+            </article>
+          }
+        }
+      }
+    </section>
   }
 
   <section aria-labelledby="list-heading">

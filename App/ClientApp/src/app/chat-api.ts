@@ -10,10 +10,44 @@ export interface ChatSession {
   };
 }
 
+export interface ChatMessage {
+  role: string;
+  textParts: string[];
+  participantName?: string | null;
+}
+
+export interface ChatHistory {
+  messages: ChatMessage[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class ChatApi {
   private readonly http = inject(HttpClient);
   private readonly appInfo = inject(AppInfoService);
+
+  start(): Observable<string> {
+    const baseUri = this.appInfo.config.apiUri.trim().replace(/\/+$/, '');
+    return this.http.post<unknown>(`${baseUri}/api/chat`, null).pipe(
+      map(response => {
+        if (!response || typeof response !== 'object') {
+          throw new Error('Invalid interview start response');
+        }
+        const sessionId = 'sessionId' in response ? response.sessionId
+          : 'SessionId' in response ? response.SessionId : undefined;
+        if (typeof sessionId !== 'string' || sessionId.trim().length === 0) {
+          throw new Error('Invalid interview start response');
+        }
+        return sessionId;
+      }),
+    );
+  }
+
+  history(sessionId: string): Observable<ChatHistory> {
+    const baseUri = this.appInfo.config.apiUri.trim().replace(/\/+$/, '');
+    return this.http.get<unknown>(`${baseUri}/api/chat/${encodeURIComponent(sessionId)}`).pipe(
+      map(parseHistory),
+    );
+  }
 
   list(): Observable<ChatSession[]> {
     const baseUri = this.appInfo.config.apiUri.trim().replace(/\/+$/, '');
@@ -26,6 +60,33 @@ export class ChatApi {
       }),
     );
   }
+}
+
+function parseHistory(response: unknown): ChatHistory {
+  let value = response;
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      throw new Error('Invalid interview history response');
+    }
+  }
+  if (!value || typeof value !== 'object' || !('messages' in value) ||
+      !Array.isArray(value.messages) || !value.messages.every(isChatMessage)) {
+    throw new Error('Invalid interview history response');
+  }
+  return value as ChatHistory;
+}
+
+function isChatMessage(value: unknown): value is ChatMessage {
+  if (!value || typeof value !== 'object' || !('role' in value) ||
+      typeof value.role !== 'string' || !('textParts' in value) ||
+      !Array.isArray(value.textParts) ||
+      !value.textParts.every(part => typeof part === 'string')) {
+    return false;
+  }
+  return !('participantName' in value) || value.participantName === null ||
+    typeof value.participantName === 'string';
 }
 
 function isChatSession(value: unknown): value is ChatSession {
