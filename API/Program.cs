@@ -9,8 +9,24 @@ using Mediator.Interfaces;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Identity.Web;
+using API.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddOptions<EntraIdentitySettings>()
+    .Bind(builder.Configuration.GetSection("AzureAd"))
+    .Validate(settings => settings.IsValid(),
+        "AzureAd must configure the common authority, API audience, client ID, and service-principal tenant.")
+    .ValidateOnStart();
+builder.Services.AddOptions<ChatAuthorizationSettings>()
+    .Bind(builder.Configuration.GetSection("ChatAuthorization"))
+    .Validate(settings => settings.IsValid(),
+        "ChatAuthorization must configure a scope, valid tenant and issuer allow-lists, and personal account IDs.")
+    .ValidateOnStart();
+builder.Services.AddSingleton(sp =>
+    sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<ChatAuthorizationSettings>>().Value);
+builder.Services.AddSingleton<ChatIdentityService>();
+builder.Services.AddSingleton<IAuthorizationHandler, ChatAccessHandler>();
 
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
@@ -26,21 +42,33 @@ builder.Services.AddCors(options =>
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddMicrosoftIdentityWebApi(builder.Configuration);
+builder.Services.PostConfigure<JwtBearerOptions>(
+    JwtBearerDefaults.AuthenticationScheme,
+    options => options.IncludeErrorDetails = false);
 //always require [AllowAnonymous] to enable authless use of end-points
 builder.Services.AddAuthorizationBuilder()
-    .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+    .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
+    .AddPolicy(ChatAccessRequirement.PolicyName, policy =>
+        policy.RequireAuthenticatedUser().AddRequirements(new ChatAccessRequirement()));
 
-var mongoSettings = builder.Configuration.GetSection("MongoDbSettings").Get<MongoDbSettings>();
-if (mongoSettings is null) throw new Exception("MongoDbSettings is empty or does not exist");
+builder.Services.AddOptions<MongoDbSettings>()
+    .Bind(builder.Configuration.GetSection("MongoDbSettings"))
+    .Validate(settings =>
+        !string.IsNullOrWhiteSpace(settings.ConnectionString)
+        && !string.IsNullOrWhiteSpace(settings.DatabaseName),
+        "MongoDbSettings must configure a connection string and database name.")
+    .ValidateOnStart();
 
-builder.Services.Configure<MongoDbSettings>(builder.Configuration.GetSection("MongoDbSettings"));
-
-builder.Services.AddSingleton<IMongoClient>(_ => new MongoClient(mongoSettings.ConnectionString));
+builder.Services.AddSingleton<IMongoClient>(sp =>
+    new MongoClient(
+        sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<MongoDbSettings>>()
+            .Value.ConnectionString));
 
 builder.Services.AddScoped<IMongoDatabase>(sp =>
 {
     var client = sp.GetRequiredService<IMongoClient>();
-    return client.GetDatabase(mongoSettings.DatabaseName);
+    var settings = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<MongoDbSettings>>().Value;
+    return client.GetDatabase(settings.DatabaseName);
 });
 
 builder.Services.AddScoped<ITokenService, AzureTokenService>();
@@ -71,3 +99,5 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+public partial class Program { }

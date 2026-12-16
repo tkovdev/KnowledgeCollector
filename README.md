@@ -6,9 +6,10 @@ generate quizzes assessing others' knowledge of that team. The AI can read PDF d
 and use them as context when forming questions. SharePoint links (`*.sharepoint.com/sites/...`) are
 read through Microsoft Graph; other links are downloaded directly over HTTP(S).
 
-The API authenticates to Azure using an Entra ID application registration and a certificate-backed
-service principal. It does not use an Azure client secret. Incoming chat requests require a Microsoft
-Entra ID access token; the health check remains public.
+The API authenticates outgoing Azure calls using an Entra ID application registration and a
+certificate-backed service principal. It does not use an Azure client secret. Chat requests require
+an Entra ID delegated access token and are restricted to configured accounts and organizations; the
+health check remains public.
 
 ## Requirements
 
@@ -22,8 +23,10 @@ Entra ID access token; the health check remains public.
 
 ## Azure setup
 
-1. Create a single-tenant Entra ID app registration for the API. No redirect URI is required on
-   this registration; the API uses the client-credentials flow for outgoing calls.
+1. Create an Entra ID app registration for the API that supports **Accounts in any organizational
+   directory and personal Microsoft accounts**. No redirect URI is required on this registration.
+   Record the tenant ID of the organization that hosts the API service principal for outgoing
+   certificate-based calls.
 2. Create or obtain a PFX certificate for the app registration. Register its public certificate
    with the app, and keep the private PFX file out of source control.
 3. If the API needs to read SharePoint links, grant the app Microsoft Graph application permission
@@ -35,25 +38,38 @@ Entra ID access token; the health check remains public.
 
 ### Entra ID setup for incoming requests
 
-1. In the existing API app registration, under **Expose an API**, set an Application ID URI and
-   define a delegated scope such as `chat.access`. Record the full scope URI.
-2. Register the frontend as a separate single-page application in the same tenant, configure its
-   redirect URI, and grant it the API's delegated scope.
+1. In the API app registration, under **Expose an API**, set an Application ID URI and define the
+   delegated scope `chat.access`. Record its full scope URI (for example,
+   `api://<api-application-client-id>/chat.access`).
+2. Register each frontend as a separate client and grant it the API's delegated scope. Configure
+   the required user/admin consent for every allowed organization and personal account.
 3. The frontend must request the full scope URI and send the resulting **access token**, not an ID
    token, as `Authorization: Bearer <access-token>`.
 
-The API uses the same registration's tenant and client ID for incoming token validation and outgoing
-certificate-based Azure and Graph calls. These are separate authentication flows.
+The API validates tokens using the Entra `common` authority, configured API audience, and the exact
+issuer allow-list. The same app registration and client ID can be used for outgoing certificate-based
+Azure and Graph calls, but the outgoing service-principal tenant is configured separately. These are
+separate authentication flows.
 
-Chat actions require a valid access token for this API, but do not enforce a particular permission
-or distinguish users or client applications. Missing or invalid tokens receive 401. Microsoft.Identity.Web
-rejects tokens without any scope or role. Health checks and the development OpenAPI document are public;
-other endpoints require authentication by default. The Angular app does not yet sign users in or
-acquire tokens, so it cannot call protected chat endpoints until client integration is added.
+All `GET /api/chat`, `POST /api/chat`, `GET /api/chat/{sessionId}`, and `PATCH /api/chat` requests
+require a valid API access token with the configured delegated scope. Requests without credentials
+or with an invalid, expired, wrong-audience, wrong-issuer, or ID token receive **401**. An
+authenticated token with a missing scope, disallowed tenant/account, or missing owner claims receives
+**403**. Malformed session IDs receive **400**; nonexistent sessions and sessions owned by someone
+else both receive **404**. The API never returns token details in these responses.
 
-**Important:** Authentication does not yet isolate chat sessions by signed-in user. Existing session
-ownership is not derived from the token, so do not treat chat data as private between authenticated
-users until per-user authorization is implemented.
+Work/school accounts are restricted by tenant ID and exact issuer allow-lists. To enable personal
+Microsoft accounts, include the Microsoft consumer tenant
+`9188040d-6c0c-4c5b-8a3c-3f91d4d8c6f7` in those lists and explicitly allow each personal account's
+`oid` in `AllowedPersonalAccountObjectIds`. The owner ID is a deterministic GUID derived from the
+validated token's issuer, tenant ID, and object ID. Issuer and tenant boundaries are preserved, so an
+account represented by a different issuer or tenant has a different owner. Tokens missing any of
+these claims are rejected. Existing sessions with the empty/default owner remain inaccessible and
+are not migrated.
+
+The health check and development OpenAPI document are public; other endpoints require authentication
+by default. The Angular app does not yet sign users in or acquire tokens, so it cannot call protected
+chat endpoints until client integration is added.
 
 ## Build and deploy (GitHub Actions)
 
@@ -149,9 +165,25 @@ registration under `AzureAd`, for example alongside the other settings in
 {
   "AzureAd": {
     "Instance": "https://login.microsoftonline.com/",
-    "TenantId": "<tenant-id>",
+    "TenantId": "common",
     "ClientId": "<api-application-client-id>",
+    "Audience": "api://<api-application-client-id>",
+    "ServicePrincipalTenantId": "<service-principal-home-tenant-id>",
     "CertificateRelativePath": "<certificate-path>"
+  },
+  "ChatAuthorization": {
+    "RequiredScope": "chat.access",
+    "AllowedTenantIds": [
+      "<organization-tenant-id>",
+      "9188040d-6c0c-4c5b-8a3c-3f91d4d8c6f7"
+    ],
+    "AllowedIssuers": [
+      "https://login.microsoftonline.com/<organization-tenant-id>/v2.0",
+      "https://login.microsoftonline.com/9188040d-6c0c-4c5b-8a3c-3f91d4d8c6f7/v2.0"
+    ],
+    "AllowedPersonalAccountObjectIds": [
+      "<allowed-personal-account-object-id>"
+    ]
   }
 }
 ```
@@ -160,17 +192,27 @@ Alternatively, configure these settings using User Secrets:
 
 ```sh
 dotnet user-secrets set "AzureAd:Instance" "https://login.microsoftonline.com/" --project API/API.csproj
-dotnet user-secrets set "AzureAd:TenantId" "<tenant-id>" --project API/API.csproj
+dotnet user-secrets set "AzureAd:TenantId" "common" --project API/API.csproj
 dotnet user-secrets set "AzureAd:ClientId" "<api-application-client-id>" --project API/API.csproj
+dotnet user-secrets set "AzureAd:Audience" "api://<api-application-client-id>" --project API/API.csproj
+dotnet user-secrets set "AzureAd:ServicePrincipalTenantId" "<service-principal-home-tenant-id>" --project API/API.csproj
 dotnet user-secrets set "AzureAd:CertificateRelativePath" "<certificate-path>" --project API/API.csproj
+dotnet user-secrets set "ChatAuthorization:RequiredScope" "chat.access" --project API/API.csproj
+dotnet user-secrets set "ChatAuthorization:AllowedTenantIds:0" "<organization-tenant-id>" --project API/API.csproj
+dotnet user-secrets set "ChatAuthorization:AllowedIssuers:0" "https://login.microsoftonline.com/<organization-tenant-id>/v2.0" --project API/API.csproj
 ```
 
-Microsoft.Identity.Web validates its configuration when authentication is used; missing or invalid
-settings can cause protected requests to fail. If using a custom Application ID URI rather than the
-default, configure `AzureAd:Audience` as described in Microsoft's
+For each allowed personal Microsoft account, include the consumer tenant in `AllowedTenantIds`, add
+its issuer to `AllowedIssuers`, and add its `oid` to `AllowedPersonalAccountObjectIds`. Set the
+organization ID and matching issuer for each allowed work/school tenant. The API refuses to start if
+required identity, scope, or allow-list configuration is missing or malformed. `AzureAd:Audience`
+must match the API's Application ID URI; see Microsoft's
 [API configuration guidance](https://learn.microsoft.com/en-us/entra/identity-platform/scenario-protected-web-api-app-configuration#using-a-custom-app-id-uri-for-a-web-api).
 In App Service, configure the same settings using double underscores, for example
-`AzureAd__ClientId`. The client ID and tenant ID are identifiers rather than client secrets.
+`AzureAd__ClientId` or `ChatAuthorization__AllowedTenantIds__0`. These values are identifiers and
+authorization configuration, not client secrets. The outgoing `AzureTokenService` continues to use
+the certificate-backed service principal, with its home tenant supplied as
+`AzureAd__ServicePrincipalTenantId`.
 Existing `AzureAdB2C` settings are no longer used.
 
 `AzureAd:CertificateRelativePath` must resolve to the private PFX file relative to the API's
@@ -197,8 +239,16 @@ dotnet run --project API/API.csproj --launch-profile https
 The API listens on `https://localhost:7191` and `http://localhost:5214`. In Development, its OpenAPI
 document is available at `/openapi/v1.json`.
 
-To validate the tenant configuration, request an Entra ID access token for the API's scope and
-call the running API.
+Run the HTTP authentication and ownership tests with:
+
+```sh
+dotnet test API.Tests/API.Tests.csproj
+```
+
+For manual validation, obtain a delegated Entra access token for the API's scope from an allowed
+organization or explicitly allowed personal account, then exercise the endpoints above. Confirm
+that a token from a disallowed account gets 403, that another owner's session gets 404, and that
+the API's outgoing certificate identity still has its configured tenant and certificate.
 
 ## Run the Angular client
 

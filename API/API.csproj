@@ -8,7 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Include="Certificates/knowledgecollector.pfx">
+    <Content Include="Certificates/knowledgecollector.pfx" Condition="Exists('Certificates/knowledgecollector.pfx')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>

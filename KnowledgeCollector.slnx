@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="API/API.csproj" />
+  <Project Path="API.Tests/API.Tests.csproj" />
   <Project Path="App/App.csproj" />
   <Project Path="Command/Command.csproj" />
   <Project Path="Data/Data.csproj" />

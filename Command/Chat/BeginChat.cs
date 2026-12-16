@@ -33,6 +33,9 @@ public class BeginChatHandler : ICommandHandler<BeginChat, ObjectId>
 
     public async Task<ObjectId> Handle(BeginChat command, CancellationToken cancellationToken)
     {
+        if (command.UserId == Guid.Empty)
+            throw new InvalidOperationException("An authenticated chat owner is required.");
+
         if (!command.Id.Equals(ObjectId.Empty)) 
             throw new Exception("A chat cannot be restarted. Please use BeginChat without an ObjectId");
         

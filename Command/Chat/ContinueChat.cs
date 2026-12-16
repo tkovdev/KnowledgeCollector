@@ -47,6 +47,8 @@ public class ContinueChatHandler : ICommandHandler<ContinueChat, ObjectId>
     {
         if (command.Id.Equals(ObjectId.Empty))
             throw new Exception("Only an existing chat can be continued. Please use BeginChat and provide the session id from the resulting call.");
+        if (command.UserId == Guid.Empty)
+            throw new KeyNotFoundException("Chat session not found.");
 
         var sessions = _db.GetCollection<Session>("sessions");
         var session = await sessions

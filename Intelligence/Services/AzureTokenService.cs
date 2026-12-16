@@ -14,8 +14,9 @@ namespace KnowledgeCollector.Intelligence.Services
 
         public AzureTokenService(IConfiguration configuration, string[]? scopes = null)
         {
-            var tenantId = configuration["AzureAd:TenantId"]
-                ?? throw new InvalidOperationException("AzureAd:TenantId is not configured.");
+            var tenantId = configuration["AzureAd:ServicePrincipalTenantId"]
+                ?? configuration["AzureAd:TenantId"]
+                ?? throw new InvalidOperationException("AzureAd:ServicePrincipalTenantId is not configured.");
             var clientId = configuration["AzureAd:ClientId"]
                 ?? throw new InvalidOperationException("AzureAd:ClientId is not configured.");
             var certRelativePath = configuration["AzureAd:CertificateRelativePath"]

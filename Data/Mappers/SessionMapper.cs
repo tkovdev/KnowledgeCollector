@@ -12,7 +12,6 @@ public static class SessionMapper
         return JsonSerializer.Serialize(new
         {
             Id = session.Id.ToString(),
-            session.UserId,
             session.Created,
             session.Updated,
             session.Messages

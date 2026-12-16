@@ -29,6 +29,9 @@ public class ListChatSessionsHandler : IQueryHandler<ListChatSessions, List<List
 
     public async Task<List<ListChatSessionResponse>> Handle(ListChatSessions query, CancellationToken cancellationToken)
     {
+        if (query.UserId == Guid.Empty)
+            return [];
+
         return await _db.GetCollection<Session>("sessions")
             .Find(session => session.UserId.Equals(query.UserId))
             .SortByDescending(session => session.Updated)

@@ -3,39 +3,49 @@ using Data.Mappers;
 using Mediator.Interfaces;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Identity.Web;
 using MongoDB.Bson;
 using Query.Chat;
+using API.Authorization;
+using Microsoft.AspNetCore.Authorization;
 
 namespace API.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [Authorize(Policy = ChatAccessRequirement.PolicyName)]
     public class ChatController : ControllerBase
     {
         private readonly IMediator _mediator;
+        private readonly ChatIdentityService _identity;
 
-        public ChatController(IMediator mediator)
+        public ChatController(IMediator mediator, ChatIdentityService identity)
         {
             _mediator = mediator;
+            _identity = identity;
         }
 
         [HttpGet]
         public async Task<IActionResult> ListExistingChats()
         {
-            var userId = Guid.Parse(User.GetObjectId() ?? throw new NullReferenceException("UserId GUID not available"));
+            if (!_identity.TryGetOwnerId(User, out var userId))
+                return Forbid();
+
             var existingChats = await _mediator.Send(new ListChatSessions(){UserId = userId});
             if (existingChats is null)
                 return NotFound();
 
-            return Ok(existingChats);
+            return Ok(existingChats.Select(chat => new { Id = chat.Id.ToString() }));
         } 
 
         [HttpGet("{sessionId}")]
         public async Task<IActionResult> GetChat([FromRoute] string sessionId)
         {
-            var id = ObjectId.Parse(sessionId);
-            var history = await _mediator.Send(new GetChatSession(){Id = id});
+            if (!_identity.TryGetOwnerId(User, out var userId))
+                return Forbid();
+            if (!ObjectId.TryParse(sessionId, out var id))
+                return BadRequest();
+
+            var history = await _mediator.Send(new GetChatSession(){Id = id, UserId = userId});
             if (history is null)
                 return NotFound();
 
@@ -45,17 +55,34 @@ namespace API.Controllers
         [HttpPost]
         public async Task<IActionResult> BeginChat()
         {
-            var sessionId = await _mediator.Send(new BeginChat());
+            if (!_identity.TryGetOwnerId(User, out var userId))
+                return Forbid();
+
+            var sessionId = await _mediator.Send(new BeginChat(){UserId = userId});
             return Ok(new { SessionId = sessionId.ToString() });
         }
 
         [HttpPatch]
         public async Task<IActionResult> ContinueChat([FromBody] ChatRequest request)
         {
-            var sessionId = await _mediator.Send(new ContinueChat(request.SessionId ?? throw new ArgumentNullException("SessionId cannot be null"),
-                                                                  request.Message
-                                                                  )
-                                                );
+            if (!_identity.TryGetOwnerId(User, out var userId))
+                return Forbid();
+            if (!ObjectId.TryParse(request.SessionId, out _))
+                return BadRequest();
+
+            ObjectId sessionId;
+            try
+            {
+                sessionId = await _mediator.Send(new ContinueChat(request.SessionId!, request.Message)
+                {
+                    UserId = userId
+                });
+            }
+            catch (KeyNotFoundException)
+            {
+                return NotFound();
+            }
+
             return Ok(new { SessionId = sessionId.ToString() });
         }
     }
