@@ -30,18 +30,16 @@
           <p>We couldn’t load this interview’s conversation. Your interview is still available.</p>
         </div>
         <button type="button" (click)="loadHistory()">Retry loading conversation</button>
-      } @else if (startState() === 'loaded' && messages().length === 0) {
+      } @else if (startState() === 'loaded' && visibleMessages().length === 0) {
         <p role="status">Your interview is ready. There’s no conversation history yet.</p>
       } @else if (startState() === 'loaded') {
-        @for (message of messages(); track $index) {
-          @if (message.role === 'assistant' || message.role === 'user') {
-            <article>
-              <h3>{{ message.role === 'assistant' ? 'Interviewer' : message.participantName || 'You' }}</h3>
-              @for (part of message.textParts; track $index) {
-                <p>{{ part }}</p>
-              }
-            </article>
-          }
+        @for (message of visibleMessages(); track $index) {
+          <article>
+            <h3>{{ message.role === 'assistant' ? 'Interviewer' : message.participantName || 'You' }}</h3>
+            @for (part of message.textParts; track $index) {
+              <p>{{ part }}</p>
+            }
+          </article>
         }
       }
     </section>

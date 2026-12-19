@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, inject, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ChatApi, ChatMessage, ChatSession } from '../chat-api';
 
@@ -18,6 +18,10 @@ export class Interviews implements OnInit {
   startOutcomeUnknown = signal(false);
   sessionId = signal<string | null>(null);
   messages = signal<ChatMessage[]>([]);
+  visibleMessages = computed(() => this.messages().filter(message =>
+    (message.role === 'assistant' || message.role === 'user') &&
+    message.textParts.some(part => part.trim().length > 0),
+  ));
 
   ngOnInit(): void {
     this.load();
