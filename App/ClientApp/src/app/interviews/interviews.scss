@@ -47,6 +47,8 @@ button:disabled {
 .conversation h3,
 .conversation p {
   margin: 0.25rem 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 a {
