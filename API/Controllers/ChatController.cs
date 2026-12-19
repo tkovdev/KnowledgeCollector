@@ -35,7 +35,8 @@ namespace API.Controllers
         public async Task<IActionResult> GetChat([FromRoute] string sessionId)
         {
             var id = ObjectId.Parse(sessionId);
-            var history = await _mediator.Send(new GetChatSession(){Id = id});
+            var userId = Guid.Parse(User.GetObjectId() ?? throw new NullReferenceException("UserId GUID not available"));
+            var history = await _mediator.Send(new GetChatSession(){Id = id, UserId = userId});
             if (history is null)
                 return NotFound();
 
@@ -45,14 +46,17 @@ namespace API.Controllers
         [HttpPost]
         public async Task<IActionResult> BeginChat()
         {
-            var sessionId = await _mediator.Send(new BeginChat());
+            var userId = Guid.Parse(User.GetObjectId() ?? throw new NullReferenceException("UserId GUID not available"));
+            var sessionId = await _mediator.Send(new BeginChat(){UserId = userId});
             return Ok(new { SessionId = sessionId.ToString() });
         }
 
         [HttpPatch]
         public async Task<IActionResult> ContinueChat([FromBody] ChatRequest request)
         {
+            var userId = Guid.Parse(User.GetObjectId() ?? throw new NullReferenceException("UserId GUID not available"));
             var sessionId = await _mediator.Send(new ContinueChat(request.SessionId ?? throw new ArgumentNullException("SessionId cannot be null"),
+                                                                  userId,
                                                                   request.Message
                                                                   )
                                                 );

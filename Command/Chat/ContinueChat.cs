@@ -17,9 +17,10 @@ public class ContinueChat : ICommand<ObjectId>
         Message = message;    
     }
 
-    public ContinueChat(string sessionId, string message)
+    public ContinueChat(string sessionId, Guid userId, string message)
     {
         Id = ObjectId.Parse(sessionId);
+        UserId = userId;
         Message = message;
     }
 
