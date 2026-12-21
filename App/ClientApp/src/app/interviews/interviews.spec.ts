@@ -9,8 +9,8 @@ import { Interviews } from './interviews';
 describe('Interviews', () => {
   const url = 'https://api.example.com/api/chat';
   const sessions = [
-    { id: { timestamp: 1350508407, creationTime: '2012-10-17T21:13:27Z' } },
-    { id: { timestamp: 1350508406, creationTime: '2012-10-17T21:13:26Z' } },
+    { id: '507f1f77bcf86cd799439011', title: 'First interview', lastUpdated: '2026-12-20T21:13:27Z' },
+    { id: '507f1f77bcf86cd799439012', title: 'Second interview', lastUpdated: '2026-12-20T21:13:26Z' },
   ];
   let http: HttpTestingController;
 
@@ -55,7 +55,17 @@ describe('Interviews', () => {
     expect(result).toEqual({ messages: [{ role: 'assistant', textParts: ['Welcome'] }] });
   });
 
-  it('shows loading and the returned interviews without claiming they can be opened', () => {
+  it('continues the selected session with a PATCH request', () => {
+    let result: string | undefined;
+    TestBed.inject(ChatApi).continue('session-123', 'My answer').subscribe(value => result = value);
+    const request = http.expectOne(url);
+    expect(request.request.method).toBe('PATCH');
+    expect(request.request.body).toEqual({ sessionId: 'session-123', message: 'My answer' });
+    request.flush({ sessionId: 'session-123' });
+    expect(result).toBe('session-123');
+  });
+
+  it('shows titled interviews with keyboard-accessible open controls', () => {
     const fixture = TestBed.createComponent(Interviews);
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
@@ -63,10 +73,12 @@ describe('Interviews', () => {
     http.expectOne(url).flush(sessions);
     fixture.detectChanges();
     expect(fixture.componentInstance.sessions()).toEqual(sessions);
-    expect(Array.from(page.querySelectorAll('li')).map(row => row.textContent?.trim()))
-      .toEqual(['Interview 1', 'Interview 2']);
-    expect(page.textContent).toContain('does not provide usable session IDs');
-    expect(page.querySelector('.sessions a, .sessions button')).toBeNull();
+    expect(Array.from(page.querySelectorAll('.sessions li span')).map(row => row.textContent?.trim()))
+      .toEqual(['First interview', 'Second interview']);
+    const openButton = page.querySelector<HTMLButtonElement>('.sessions button')!;
+    expect(openButton.textContent).toContain('Open');
+    expect(openButton.getAttribute('aria-label')).toBe('Open First interview');
+    expect(openButton.tabIndex).toBe(0);
   });
 
   it('shows an empty state for an empty response', () => {
@@ -101,7 +113,140 @@ describe('Interviews', () => {
     fixture.detectChanges();
     expect(page.textContent).toContain('Welcome to the interview.');
     expect(page.textContent).not.toContain('Internal instruction');
-    expect(page.querySelector('.primary')).toBeNull();
+    expect(page.textContent).not.toContain('Start new interview');
+  });
+
+  it('opens the selected interview, renders history in server order, and returns to the list', () => {
+      const fixture = TestBed.createComponent(Interviews);
+      fixture.detectChanges();
+      http.expectOne(url).flush(sessions);
+      fixture.detectChanges();
+      const page = fixture.nativeElement as HTMLElement;
+      page.querySelectorAll<HTMLButtonElement>('.sessions button')[1].click();
+      fixture.detectChanges();
+
+      expect(fixture.componentInstance.sessionId()).toBe(sessions[1].id);
+      expect(page.querySelector('.conversation [role="status"]')?.textContent).toContain('Loading');
+      const historyRequest = http.expectOne(`${url}/${sessions[1].id}`);
+      expect(historyRequest.request.method).toBe('GET');
+      historyRequest.flush({
+        messages: [
+          { role: 'assistant', textParts: ['First question'] },
+          { role: 'user', textParts: ['My answer'] },
+          { role: 'assistant', textParts: ['Next question'] },
+        ],
+      });
+      fixture.detectChanges();
+
+      expect(page.querySelector('#conversation-heading')?.textContent).toContain('Second interview');
+      expect(Array.from(page.querySelectorAll('.conversation article p')).map(item => item.textContent))
+        .toEqual(['First question', 'My answer', 'Next question']);
+      expect(page.querySelector('.response-form label')?.textContent).toContain('Your response');
+      http.expectNone(request => request.url === url && request.method === 'POST');
+      page.querySelector<HTMLButtonElement>('.back-button')!.click();
+      fixture.detectChanges();
+      expect(page.querySelectorAll('.sessions li')).toHaveLength(2);
+      expect(fixture.componentInstance.sessions()).toEqual(sessions);
+    });
+
+  it('retains the selected session on history error and retries without starting', () => {
+      const fixture = TestBed.createComponent(Interviews);
+      fixture.detectChanges();
+      http.expectOne(url).flush(sessions);
+      fixture.detectChanges();
+      const page = fixture.nativeElement as HTMLElement;
+      page.querySelector<HTMLButtonElement>('.sessions button')!.click();
+      http.expectOne(`${url}/${sessions[0].id}`)
+        .flush('', { status: 403, statusText: 'Forbidden' });
+      fixture.detectChanges();
+
+      expect(fixture.componentInstance.sessionId()).toBe(sessions[0].id);
+      expect(fixture.componentInstance.sessions()).toEqual(sessions);
+      expect(page.querySelector('[role="alert"]')?.textContent).toContain('signed out');
+      expect(page.querySelector('[role="alert"]')?.textContent).toContain('access');
+      page.querySelector<HTMLButtonElement>('.conversation button:not(.back-button)')!.click();
+      fixture.detectChanges();
+      expect(page.querySelector('.conversation [role="status"]')?.textContent).toContain('Loading');
+      http.expectOne(`${url}/${sessions[0].id}`).flush({ messages: [] });
+      http.expectNone(request => request.url === url && request.method === 'POST');
+      fixture.detectChanges();
+      expect(page.querySelector('.conversation [role="status"]')?.textContent).toContain('no conversation history');
+    });
+
+  it('sends a response to the selected session, refreshes history, and never starts another session', () => {
+      const fixture = TestBed.createComponent(Interviews);
+      fixture.detectChanges();
+      http.expectOne(url).flush(sessions);
+      fixture.detectChanges();
+      const page = fixture.nativeElement as HTMLElement;
+      page.querySelector<HTMLButtonElement>('.sessions button')!.click();
+      http.expectOne(`${url}/${sessions[0].id}`).flush({
+        messages: [{ role: 'assistant', textParts: ['What would you like to share?'] }],
+      });
+      fixture.detectChanges();
+
+      const textarea = page.querySelector<HTMLTextAreaElement>('#interview-response')!;
+      textarea.value = '  A useful answer  ';
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      fixture.detectChanges();
+      page.querySelector<HTMLFormElement>('.response-form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      fixture.detectChanges();
+      expect(page.querySelector('[role="status"]')?.textContent).toContain('Sending');
+      const continuation = http.expectOne(url);
+      expect(continuation.request.method).toBe('PATCH');
+      expect(continuation.request.body).toEqual({
+        sessionId: sessions[0].id,
+        message: 'A useful answer',
+      });
+      continuation.flush({ sessionId: sessions[0].id });
+      const history = http.expectOne(`${url}/${sessions[0].id}`);
+      history.flush({
+        messages: [
+          { role: 'assistant', textParts: ['What would you like to share?'] },
+          { role: 'user', textParts: ['A useful answer'] },
+          { role: 'assistant', textParts: ['Thank you.'] },
+        ],
+      });
+      http.expectNone(request => request.url === url && request.method === 'POST');
+      fixture.detectChanges();
+
+      expect(fixture.componentInstance.sessionId()).toBe(sessions[0].id);
+      expect(fixture.componentInstance.draft()).toBe('');
+      expect(Array.from(page.querySelectorAll('.conversation article p')).map(item => item.textContent))
+        .toEqual(['What would you like to share?', 'A useful answer', 'Thank you.']);
+    });
+
+  it('does not resend a successful response when only the history refresh fails', () => {
+      const fixture = TestBed.createComponent(Interviews);
+      fixture.detectChanges();
+      http.expectOne(url).flush(sessions);
+      fixture.detectChanges();
+      const page = fixture.nativeElement as HTMLElement;
+      page.querySelector<HTMLButtonElement>('.sessions button')!.click();
+      http.expectOne(`${url}/${sessions[0].id}`).flush({
+        messages: [{ role: 'assistant', textParts: ['Question'] }],
+      });
+      fixture.detectChanges();
+      const textarea = page.querySelector<HTMLTextAreaElement>('#interview-response')!;
+      textarea.value = 'Answer';
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      page.querySelector<HTMLFormElement>('.response-form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      http.expectOne(request => request.url === url && request.method === 'PATCH')
+        .flush({ sessionId: sessions[0].id });
+      http.expectOne(`${url}/${sessions[0].id}`)
+        .flush('', { status: 500, statusText: 'Server error' });
+      fixture.detectChanges();
+
+      expect(page.querySelector('[role="alert"]')?.textContent).toContain('response was sent');
+      expect(fixture.componentInstance.draft()).toBe('');
+      page.querySelector<HTMLButtonElement>('.conversation button:not(.back-button)')!.click();
+      http.expectOne(`${url}/${sessions[0].id}`).flush({ messages: [] });
+      http.expectNone(request => request.url === url && request.method === 'PATCH');
+      http.expectNone(request => request.url === url && request.method === 'POST');
+      fixture.detectChanges();
+      expect(page.querySelector('.conversation [role="status"]')?.textContent).toContain('no conversation history');
   });
 
   it('distinguishes an empty interview history from a failed history request', () => {
@@ -206,7 +351,7 @@ describe('Interviews', () => {
     const page = fixture.nativeElement as HTMLElement;
     expect(fixture.componentInstance.sessionId()).toBe('session-123');
     expect(page.querySelector('[role="alert"]')?.textContent).toContain('couldn’t load');
-    page.querySelector<HTMLButtonElement>('.conversation button')!.click();
+    page.querySelector<HTMLButtonElement>('.conversation button:not(.back-button)')!.click();
     fixture.detectChanges();
     http.expectOne(`${url}/session-123`).flush({
       messages: [{ role: 'assistant', textParts: ['Welcome back.'] }],

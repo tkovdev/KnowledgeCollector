@@ -14,10 +14,17 @@ export class Interviews implements OnInit {
   sessions = signal<ChatSession[]>([]);
   state = signal<'loading' | 'loaded' | 'error'>('loading');
   authorizationError = signal(false);
-  startState = signal<'idle' | 'starting' | 'start-error' | 'loading-history' | 'history-error' | 'loaded'>('idle');
+  startState = signal<'idle' | 'starting' | 'start-error' | 'loading-history' | 'history-error' |
+    'loaded' | 'sending' | 'send-error'>('idle');
   startOutcomeUnknown = signal(false);
   sessionId = signal<string | null>(null);
   messages = signal<ChatMessage[]>([]);
+  draft = signal('');
+  historyAuthorizationError = signal(false);
+  sendAuthorizationError = signal(false);
+  historyErrorAfterSend = signal(false);
+  selectedInterview = computed(() => this.sessions().find(session => session.id === this.sessionId()));
+  conversationTitle = computed(() => this.selectedInterview()?.title || 'Your interview');
   visibleMessages = computed(() => this.messages().filter(message =>
     (message.role === 'assistant' || message.role === 'user') &&
     message.textParts.some(part => part.trim().length > 0),
@@ -47,6 +54,7 @@ export class Interviews implements OnInit {
     if (this.isStartBusy() || this.sessionId()) return;
 
     this.startOutcomeUnknown.set(false);
+    this.draft.set('');
     this.startState.set('starting');
     this.chatApi.start().subscribe({
       next: sessionId => {
@@ -60,22 +68,75 @@ export class Interviews implements OnInit {
     });
   }
 
-  loadHistory(): void {
+  openInterview(session: ChatSession): void {
+    if (this.sessionId() || this.isStartBusy()) return;
+    this.sessionId.set(session.id);
+    this.messages.set([]);
+    this.draft.set('');
+    this.loadHistory();
+  }
+
+  backToList(): void {
+    this.sessionId.set(null);
+    this.messages.set([]);
+    this.draft.set('');
+    this.historyAuthorizationError.set(false);
+    this.sendAuthorizationError.set(false);
+    this.historyErrorAfterSend.set(false);
+    this.startState.set('idle');
+  }
+
+  loadHistory(afterSend = false): void {
     const sessionId = this.sessionId();
     if (!sessionId) return;
 
+    this.historyAuthorizationError.set(false);
+    this.historyErrorAfterSend.set(afterSend);
     this.startState.set('loading-history');
     this.chatApi.history(sessionId).subscribe({
       next: history => {
         this.messages.set(history.messages);
         this.startState.set('loaded');
       },
-      error: () => this.startState.set('history-error'),
+      error: error => {
+        this.historyAuthorizationError.set(this.isAuthorizationError(error));
+        this.startState.set('history-error');
+      },
     });
   }
 
+  sendResponse(event: Event): void {
+    event.preventDefault();
+    const sessionId = this.sessionId();
+    const message = this.draft().trim();
+    if (!sessionId || !message ||
+        (this.startState() !== 'loaded' && this.startState() !== 'send-error')) return;
+
+    this.sendAuthorizationError.set(false);
+    this.startState.set('sending');
+    this.chatApi.continue(sessionId, message).subscribe({
+      next: () => {
+        this.draft.set('');
+        this.loadHistory(true);
+      },
+      error: error => {
+        this.sendAuthorizationError.set(this.isAuthorizationError(error));
+        this.startState.set('send-error');
+      },
+    });
+  }
+
+  updateDraft(event: Event): void {
+    this.draft.set((event.target as HTMLTextAreaElement).value);
+  }
+
   isStartBusy(): boolean {
-    return this.startState() === 'starting' || this.startState() === 'loading-history';
+    return this.startState() === 'starting' || this.startState() === 'loading-history' ||
+      this.startState() === 'sending';
+  }
+
+  private isAuthorizationError(error: unknown): boolean {
+    return error instanceof HttpErrorResponse && (error.status === 401 || error.status === 403);
   }
 
   private isStartOutcomeUnknown(error: unknown): boolean {

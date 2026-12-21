@@ -65,7 +65,52 @@ a:focus-visible, button:focus-visible {
 }
 
 .sessions li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
   padding: 0.75rem 0;
   border-bottom: 1px solid #d5e0dc;
   overflow-wrap: anywhere;
+}
+
+.sessions li span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.response-form {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+.response-form textarea {
+  width: 100%;
+  min-height: 7rem;
+  box-sizing: border-box;
+  padding: 0.75rem;
+  border: 1px solid #9aaca6;
+  border-radius: 0.5rem;
+  font: inherit;
+  resize: vertical;
+}
+
+.response-form textarea:focus-visible {
+  outline: 3px solid #172a3a;
+  outline-offset: 2px;
+}
+
+.back-button {
+  margin-bottom: 1rem;
+}
+
+@media (max-width: 36rem) {
+  .sessions li {
+    align-items: stretch;
+  }
+
+  .sessions li button {
+    flex: 0 0 auto;
+  }
 }
