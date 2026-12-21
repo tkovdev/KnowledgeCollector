@@ -117,6 +117,59 @@ describe('Interviews', () => {
     expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
   });
 
+  it('renders only visible messages and text parts in server order as text', () => {
+    const fixture = TestBed.createComponent(Interviews);
+    fixture.detectChanges();
+    http.expectOne(url).flush([]);
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.primary')!.click();
+    http.expectOne(request => request.url === url && request.method === 'POST')
+      .flush({ sessionId: 'session-123' });
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('.conversation [role="status"]')?.textContent).toContain('Loading');
+    http.expectOne(`${url}/session-123`).flush({
+      messages: [
+        { role: 'system', textParts: ['Secret instruction'] },
+        { role: 'assistant', textParts: [], toolCalls: [{ functionName: 'secretTool' }] },
+        { role: 'tool', textParts: ['Secret result'] },
+        { role: 'assistant', textParts: ['First\n  question', '<img src=x onerror=alert(1)>'],
+          toolCalls: [{ argumentsJson: 'secret arguments' }] },
+        { role: 'user', participantName: 'Alex', textParts: ['First answer', 'Second answer'] },
+        { role: 'assistant', textParts: ['Next question'] },
+      ],
+    });
+    fixture.detectChanges();
+    const articles = Array.from(page.querySelectorAll('.conversation article'));
+    expect(articles.map(article => article.querySelector('h3')?.textContent))
+      .toEqual(['Interviewer', 'Alex', 'Interviewer']);
+    expect(articles.map(article => Array.from(article.querySelectorAll('p')).map(part => part.textContent)))
+      .toEqual([['First\n  question', '<img src=x onerror=alert(1)>'], ['First answer', 'Second answer'], ['Next question']]);
+    expect(page.querySelector('.conversation img')).toBeNull();
+    expect(page.querySelector('.conversation')?.textContent).not.toContain('Secret');
+    expect(page.querySelector('.conversation')?.textContent).not.toContain('secret');
+  });
+
+  it('shows an empty history when only internal or blank messages are returned', () => {
+    const fixture = TestBed.createComponent(Interviews);
+    fixture.detectChanges();
+    http.expectOne(url).flush([]);
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.primary')!.click();
+    http.expectOne(request => request.url === url && request.method === 'POST')
+      .flush({ sessionId: 'session-empty' });
+    http.expectOne(`${url}/session-empty`).flush({
+      messages: [
+        { role: 'system', textParts: ['Internal'] },
+        { role: 'tool', textParts: ['Result'] },
+        { role: 'assistant', textParts: [], toolCalls: [{ functionName: 'lookup' }] },
+        { role: 'assistant', textParts: [' ', '\n'] },
+      ],
+    });
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('.conversation [role="status"]')?.textContent).toContain('no conversation history yet');
+    expect(page.querySelector('.conversation article')).toBeNull();
+  });
+
   it('shows a retry and warns when the start outcome is unknown', () => {
     const fixture = TestBed.createComponent(Interviews);
     fixture.detectChanges();
