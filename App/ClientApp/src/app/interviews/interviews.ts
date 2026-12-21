@@ -95,10 +95,12 @@ export class Interviews implements OnInit {
     this.startState.set('loading-history');
     this.chatApi.history(sessionId).subscribe({
       next: history => {
+        if (this.sessionId() !== sessionId) return;
         this.messages.set(history.messages);
         this.startState.set('loaded');
       },
       error: error => {
+        if (this.sessionId() !== sessionId) return;
         this.historyAuthorizationError.set(this.isAuthorizationError(error));
         this.startState.set('history-error');
       },
@@ -116,10 +118,12 @@ export class Interviews implements OnInit {
     this.startState.set('sending');
     this.chatApi.continue(sessionId, message).subscribe({
       next: () => {
+        if (this.sessionId() !== sessionId) return;
         this.draft.set('');
         this.loadHistory(true);
       },
       error: error => {
+        if (this.sessionId() !== sessionId) return;
         this.sendAuthorizationError.set(this.isAuthorizationError(error));
         this.startState.set('send-error');
       },
