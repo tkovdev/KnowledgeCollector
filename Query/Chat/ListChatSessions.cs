@@ -15,8 +15,9 @@ public class ListChatSessions : IQuery<List<ListChatSessionResponse>>
 
 public class ListChatSessionResponse
 {
-    [BsonId]
-    public ObjectId Id { get; set; }
+    public string Id { get; set; } = String.Empty;
+    public string Title { get; set; } = String.Empty;
+    public DateTime LastUpdated { get; set; } = DateTime.Now;
 }
 
 public class ListChatSessionsHandler : IQueryHandler<ListChatSessions, List<ListChatSessionResponse>>
@@ -34,7 +35,9 @@ public class ListChatSessionsHandler : IQueryHandler<ListChatSessions, List<List
             .SortByDescending(session => session.Updated)
             .Project(session => new ListChatSessionResponse()
             {
-                Id = session.Id
+                Id = session.Id.ToString(),
+                Title = session.Title,
+                LastUpdated = session.Updated
             })
             .ToListAsync(cancellationToken);
     }

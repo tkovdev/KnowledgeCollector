@@ -15,6 +15,7 @@ public class Session
     public DateTime Created { get; set; } = DateTime.Now;
     public DateTime Updated { get; set; } = DateTime.Now;
     public List<SessionMessage> Messages { get; set; } = new List<SessionMessage>();
+    public string Title { get; set; } = string.Empty;
 }
 
 public class SessionMessage
