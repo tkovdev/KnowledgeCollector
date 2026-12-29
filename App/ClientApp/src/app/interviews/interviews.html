@@ -22,17 +22,27 @@
 
   @if (sessionId()) {
     <section class="conversation" aria-labelledby="conversation-heading">
-      <h2 id="conversation-heading">Your interview</h2>
+      <button type="button" class="back-button" (click)="backToList()">Back to interviews</button>
+      <h2 id="conversation-heading">{{ conversationTitle() }}</h2>
       @if (startState() === 'loading-history') {
-        <p role="status">Interview started. Loading the conversation…</p>
+        <p role="status">Loading this interview’s conversation…</p>
       } @else if (startState() === 'history-error') {
         <div role="alert">
-          <p>We couldn’t load this interview’s conversation. Your interview is still available.</p>
+          <p>
+            @if (historyAuthorizationError()) {
+              You may be signed out or your account may not have access. Sign in with an account that has access, then retry.
+            } @else if (historyErrorAfterSend()) {
+              Your response was sent, but we couldn’t refresh the conversation. Retry loading to see the updated history.
+            } @else {
+              We couldn’t load this interview’s conversation. Your interview is still available; check your connection and retry.
+            }
+          </p>
         </div>
         <button type="button" (click)="loadHistory()">Retry loading conversation</button>
-      } @else if (startState() === 'loaded' && visibleMessages().length === 0) {
+      }
+      @if (startState() === 'loaded' && visibleMessages().length === 0) {
         <p role="status">Your interview is ready. There’s no conversation history yet.</p>
-      } @else if (startState() === 'loaded') {
+      } @else if (visibleMessages().length > 0) {
         @for (message of visibleMessages(); track $index) {
           <article>
             <h3>{{ message.role === 'assistant' ? 'Interviewer' : message.participantName || 'You' }}</h3>
@@ -42,9 +52,30 @@
           </article>
         }
       }
+      @if (startState() === 'sending') {
+        <p role="status">Sending your response…</p>
+      } @else if (startState() === 'send-error') {
+        <div role="alert">
+          @if (sendAuthorizationError()) {
+            <p>Your response couldn’t be sent because your account may no longer be authorized. Sign in with an account that has access, then try again.</p>
+          } @else {
+            <p>We couldn’t send your response. Your draft is still here; check your connection and try again.</p>
+          }
+        </div>
+      }
+      @if (startState() === 'loaded' || startState() === 'send-error' || startState() === 'sending') {
+        <form class="response-form" (submit)="sendResponse($event)">
+          <label for="interview-response">Your response</label>
+          <textarea id="interview-response" rows="4" [value]="draft()" (input)="updateDraft($event)"
+            [disabled]="startState() === 'sending'"></textarea>
+          <button class="primary" type="submit"
+            [disabled]="isStartBusy() || !draft().trim()">Send response</button>
+        </form>
+      }
     </section>
   }
 
+  @if (!sessionId()) {
   <section aria-labelledby="list-heading">
     <h2 id="list-heading">Existing interviews</h2>
     @if (state() === 'loading') {
@@ -63,12 +94,17 @@
     } @else if (sessions().length === 0) {
       <p>You don’t have any interviews yet.</p>
     } @else {
-      <p>Opening interviews is not available yet. The list currently does not provide usable session IDs.</p>
       <ol class="sessions">
         @for (session of sessions(); track $index) {
-          <li>Interview {{ $index + 1 }}</li>
+          <li>
+            <span>{{ session.title || 'Interview ' + ($index + 1) }}</span>
+            <button type="button" [disabled]="isStartBusy()"
+              [attr.aria-label]="'Open ' + (session.title || 'Interview ' + ($index + 1))"
+              (click)="openInterview(session)">Open</button>
+          </li>
         }
       </ol>
     }
   </section>
+  }
 </main>

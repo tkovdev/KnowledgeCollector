@@ -4,10 +4,9 @@ import { map, Observable } from 'rxjs';
 import { AppInfoService } from './app-info.service';
 
 export interface ChatSession {
-  id: {
-    timestamp: number;
-    creationTime: string;
-  };
+  id: string;
+  title: string;
+  lastUpdated: string;
 }
 
 export interface ChatMessage {
@@ -28,17 +27,14 @@ export class ChatApi {
   start(): Observable<string> {
     const baseUri = this.appInfo.config.apiUri.trim().replace(/\/+$/, '');
     return this.http.post<unknown>(`${baseUri}/api/chat`, null).pipe(
-      map(response => {
-        if (!response || typeof response !== 'object') {
-          throw new Error('Invalid interview start response');
-        }
-        const sessionId = 'sessionId' in response ? response.sessionId
-          : 'SessionId' in response ? response.SessionId : undefined;
-        if (typeof sessionId !== 'string' || sessionId.trim().length === 0) {
-          throw new Error('Invalid interview start response');
-        }
-        return sessionId;
-      }),
+      map(response => parseSessionId(response, 'Invalid interview start response')),
+    );
+  }
+
+  continue(sessionId: string, message: string): Observable<string> {
+    const baseUri = this.appInfo.config.apiUri.trim().replace(/\/+$/, '');
+    return this.http.patch<unknown>(`${baseUri}/api/chat`, { sessionId, message }).pipe(
+      map(response => parseSessionId(response, 'Invalid interview continuation response')),
     );
   }
 
@@ -78,6 +74,18 @@ function parseHistory(response: unknown): ChatHistory {
   return value as ChatHistory;
 }
 
+function parseSessionId(response: unknown, errorMessage: string): string {
+  if (!response || typeof response !== 'object') {
+    throw new Error(errorMessage);
+  }
+  const sessionId = 'sessionId' in response ? response.sessionId
+    : 'SessionId' in response ? response.SessionId : undefined;
+  if (typeof sessionId !== 'string' || sessionId.trim().length === 0) {
+    throw new Error(errorMessage);
+  }
+  return sessionId;
+}
+
 function isChatMessage(value: unknown): value is ChatMessage {
   if (!value || typeof value !== 'object' || !('role' in value) ||
       typeof value.role !== 'string' || !('textParts' in value) ||
@@ -91,7 +99,7 @@ function isChatMessage(value: unknown): value is ChatMessage {
 
 function isChatSession(value: unknown): value is ChatSession {
   if (!value || typeof value !== 'object' || !('id' in value)) return false;
-  const id = value.id;
-  return !!id && typeof id === 'object' && 'timestamp' in id &&
-    typeof id.timestamp === 'number' && 'creationTime' in id && typeof id.creationTime === 'string';
+  return typeof value.id === 'string' && value.id.trim().length > 0 &&
+    'title' in value && typeof value.title === 'string' &&
+    'lastUpdated' in value && typeof value.lastUpdated === 'string';
 }
