@@ -16,13 +16,15 @@ describe('Interview URLs', () => {
     const secondId = '507f1f77bcf86cd799439012';
     let http: HttpTestingController;
     let router: Router;
+    let guard: { canActivate: ReturnType<typeof vi.fn> };
 
     beforeEach(() => {
+      guard = { canActivate: vi.fn(() => true) };
       TestBed.configureTestingModule({
         imports: [App],
         providers: [
           provideRouter(routes), provideHttpClient(), provideHttpClientTesting(),
-          { provide: MsalGuard, useValue: { canActivate: () => true } },
+          { provide: MsalGuard, useValue: guard },
           { provide: AppInfoService, useValue: { config: { apiUri: 'https://api.example.com/' } } },
         ],
       });
@@ -31,6 +33,29 @@ describe('Interview URLs', () => {
     });
 
     afterEach(() => http.verify());
+
+    it('does not request interview data when the authentication guard denies access', async () => {
+      guard.canActivate.mockReturnValue(false);
+      TestBed.createComponent(App);
+      expect(await router.navigateByUrl(`/interviews/${firstId}`)).toBe(false);
+      http.expectNone(url);
+      http.expectNone(`${url}/${firstId}`);
+    });
+
+    it('ignores a previous interview response after navigating to another URL', async () => {
+      const fixture = TestBed.createComponent(App);
+      await router.navigateByUrl(`/interviews/${firstId}`);
+      fixture.detectChanges();
+      http.expectOne(url).flush([]);
+      const firstHistory = http.expectOne(`${url}/${firstId}`);
+      await router.navigateByUrl(`/interviews/${secondId}`);
+      const secondHistory = http.expectOne(`${url}/${secondId}`);
+      firstHistory.flush({ messages: [{ role: 'user', textParts: ['Previous answer'] }] });
+      secondHistory.flush({ messages: [{ role: 'user', textParts: ['Current answer'] }] });
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).not.toContain('Previous answer');
+      expect(fixture.nativeElement.textContent).toContain('Current answer');
+    });
 
     it('loads a direct link and follows subsequent URL changes without displaying stale history', async () => {
       const fixture = TestBed.createComponent(App);
