@@ -5,5 +5,10 @@ import { Interviews } from './interviews/interviews';
 
 export const routes: Routes = [
   { path: '', component: Home },
-  { path: 'interviews', component: Interviews, canActivate: [MsalGuard] },
+  {
+    path: 'interviews',
+    component: Interviews,
+    canActivate: [MsalGuard],
+    children: [{ path: ':sessionId', children: [] }],
+  },
 ];
