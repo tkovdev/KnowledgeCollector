@@ -31,14 +31,20 @@
           <p>
             @if (historyAuthorizationError()) {
               You may be signed out or your account may not have access. Sign in with an account that has access, then retry.
+            } @else if (invalidSessionId()) {
+              This interview link is invalid. Check the URL or return to your interviews.
+            } @else if (historyNotFound()) {
+              This interview could not be found or is not available to your account. Return to your interviews or check the URL.
             } @else if (historyErrorAfterSend()) {
               Your response was sent, but we couldn’t refresh the conversation. Retry loading to see the updated history.
             } @else {
-              We couldn’t load this interview’s conversation. Your interview is still available; check your connection and retry.
+              We couldn’t load this interview’s conversation. Check your connection and retry, or return to your interviews.
             }
           </p>
         </div>
-        <button type="button" (click)="loadHistory()">Retry loading conversation</button>
+        @if (!invalidSessionId() && !historyNotFound()) {
+          <button type="button" (click)="loadHistory()">Retry loading conversation</button>
+        }
       }
       @if (startState() === 'loaded' && visibleMessages().length === 0) {
         <p role="status">Your interview is ready. There’s no conversation history yet.</p>
@@ -107,4 +113,5 @@
     }
   </section>
   }
+  <router-outlet />
 </main>

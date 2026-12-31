@@ -1,16 +1,21 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, OnInit, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
+import { filter } from 'rxjs';
 import { ChatApi, ChatMessage, ChatSession } from '../chat-api';
 
 @Component({
-  imports: [RouterLink],
+  imports: [RouterLink, RouterOutlet],
   selector: 'app-interviews',
   styleUrl: './interviews.scss',
   templateUrl: './interviews.html',
 })
 export class Interviews implements OnInit {
   private readonly chatApi = inject(ChatApi);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
   sessions = signal<ChatSession[]>([]);
   state = signal<'loading' | 'loaded' | 'error'>('loading');
   authorizationError = signal(false);
@@ -21,6 +26,8 @@ export class Interviews implements OnInit {
   messages = signal<ChatMessage[]>([]);
   draft = signal('');
   historyAuthorizationError = signal(false);
+  historyNotFound = signal(false);
+  invalidSessionId = signal(false);
   sendAuthorizationError = signal(false);
   historyErrorAfterSend = signal(false);
   selectedInterview = computed(() => this.sessions().find(session => session.id === this.sessionId()));
@@ -32,6 +39,11 @@ export class Interviews implements OnInit {
 
   ngOnInit(): void {
     this.load();
+    this.syncRoute();
+    this.router.events.pipe(
+      filter(event => event instanceof NavigationEnd),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(() => this.syncRoute());
   }
 
   load(): void {
@@ -59,6 +71,7 @@ export class Interviews implements OnInit {
     this.chatApi.start().subscribe({
       next: sessionId => {
         this.sessionId.set(sessionId);
+        void this.router.navigate(['/interviews', sessionId]);
         this.loadHistory();
       },
       error: error => {
@@ -73,14 +86,22 @@ export class Interviews implements OnInit {
     this.sessionId.set(session.id);
     this.messages.set([]);
     this.draft.set('');
+    void this.router.navigate(['/interviews', session.id]);
     this.loadHistory();
   }
 
   backToList(): void {
+    void this.router.navigate(['/interviews']);
+    this.clearSelection();
+  }
+
+  private clearSelection(): void {
     this.sessionId.set(null);
     this.messages.set([]);
     this.draft.set('');
     this.historyAuthorizationError.set(false);
+    this.historyNotFound.set(false);
+    this.invalidSessionId.set(false);
     this.sendAuthorizationError.set(false);
     this.historyErrorAfterSend.set(false);
     this.startState.set('idle');
@@ -91,6 +112,7 @@ export class Interviews implements OnInit {
     if (!sessionId) return;
 
     this.historyAuthorizationError.set(false);
+    this.historyNotFound.set(false);
     this.historyErrorAfterSend.set(afterSend);
     this.startState.set('loading-history');
     this.chatApi.history(sessionId).subscribe({
@@ -102,6 +124,7 @@ export class Interviews implements OnInit {
       error: error => {
         if (this.sessionId() !== sessionId) return;
         this.historyAuthorizationError.set(this.isAuthorizationError(error));
+        this.historyNotFound.set(error instanceof HttpErrorResponse && error.status === 404);
         this.startState.set('history-error');
       },
     });
@@ -137,6 +160,20 @@ export class Interviews implements OnInit {
   isStartBusy(): boolean {
     return this.startState() === 'starting' || this.startState() === 'loading-history' ||
       this.startState() === 'sending';
+  }
+
+  private syncRoute(): void {
+    const sessionId = this.route.firstChild?.snapshot.paramMap.get('sessionId') ?? null;
+    if (sessionId === this.sessionId()) return;
+    this.clearSelection();
+    if (!sessionId) return;
+    this.sessionId.set(sessionId);
+    if (!/^[0-9a-f]{24}$/i.test(sessionId)) {
+      this.invalidSessionId.set(true);
+      this.startState.set('history-error');
+      return;
+    }
+    this.loadHistory();
   }
 
   private isAuthorizationError(error: unknown): boolean {

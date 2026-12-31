@@ -1,10 +1,111 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
+import { MsalGuard } from '@azure/msal-angular';
+import { vi } from 'vitest';
+import { App } from '../app';
+import { routes } from '../app.routes';
 import { AppInfoService } from '../app-info.service';
 import { ChatApi } from '../chat-api';
 import { Interviews } from './interviews';
+
+describe('Interview URLs', () => {
+    const url = 'https://api.example.com/api/chat';
+    const firstId = '507f1f77bcf86cd799439011';
+    const secondId = '507f1f77bcf86cd799439012';
+    let http: HttpTestingController;
+    let router: Router;
+
+    beforeEach(() => {
+      TestBed.configureTestingModule({
+        imports: [App],
+        providers: [
+          provideRouter(routes), provideHttpClient(), provideHttpClientTesting(),
+          { provide: MsalGuard, useValue: { canActivate: () => true } },
+          { provide: AppInfoService, useValue: { config: { apiUri: 'https://api.example.com/' } } },
+        ],
+      });
+      http = TestBed.inject(HttpTestingController);
+      router = TestBed.inject(Router);
+    });
+
+    afterEach(() => http.verify());
+
+    it('loads a direct link and follows subsequent URL changes without displaying stale history', async () => {
+      const fixture = TestBed.createComponent(App);
+      await router.navigateByUrl(`/interviews/${firstId}`);
+      fixture.detectChanges();
+      http.expectOne(url).flush([{ id: firstId, title: 'First', lastUpdated: '2026-12-20' }]);
+      http.expectOne(`${url}/${firstId}`).flush({ messages: [{ role: 'user', textParts: ['First answer'] }] });
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('First answer');
+      expect(routes.find(route => route.path === 'interviews')?.canActivate).toContain(MsalGuard);
+
+      await router.navigateByUrl(`/interviews/${secondId}`);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).not.toContain('First answer');
+      http.expectOne(`${url}/${secondId}`).flush({ messages: [{ role: 'user', textParts: ['Second answer'] }] });
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Second answer');
+
+      await router.navigateByUrl('/interviews');
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).not.toContain('Second answer');
+      expect(fixture.nativeElement.textContent).toContain('Existing interviews');
+    });
+
+    it('updates the URL when opening, starting, and returning to the list', async () => {
+      const fixture = TestBed.createComponent(App);
+      await router.navigateByUrl('/interviews');
+      fixture.detectChanges();
+      http.expectOne(url).flush([{ id: firstId, title: 'First', lastUpdated: '2026-12-20' }]);
+      fixture.detectChanges();
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.sessions button')!.click();
+      http.expectOne(`${url}/${firstId}`).flush({ messages: [] });
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(router.url).toBe(`/interviews/${firstId}`);
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.back-button')!.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(router.url).toBe('/interviews');
+
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.primary')!.click();
+      http.expectOne(request => request.url === url && request.method === 'POST').flush({ sessionId: secondId });
+      http.expectOne(`${url}/${secondId}`).flush({ messages: [] });
+      await fixture.whenStable();
+      expect(router.url).toBe(`/interviews/${secondId}`);
+    });
+
+    it('rejects invalid URLs without requesting history and offers a way back', async () => {
+      const fixture = TestBed.createComponent(App);
+      await router.navigateByUrl('/interviews/not-an-id');
+      fixture.detectChanges();
+      http.expectOne(url).flush([]);
+      http.expectNone(`${url}/not-an-id`);
+      expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent).toContain('link is invalid');
+      expect(fixture.nativeElement.textContent).toContain('Back to interviews');
+    });
+
+    for (const status of [401, 403, 404, 503]) {
+      it(`shows recovery guidance for a history response of ${status}`, async () => {
+        const fixture = TestBed.createComponent(App);
+        await router.navigateByUrl(`/interviews/${firstId}`);
+        fixture.detectChanges();
+        http.expectOne(url).flush([]);
+        http.expectOne(`${url}/${firstId}`).flush('', { status, statusText: 'Error' });
+        fixture.detectChanges();
+        const page = fixture.nativeElement as HTMLElement;
+        const message = page.querySelector('[role="alert"]')?.textContent;
+        expect(message).toContain(status === 404 ? 'could not be found'
+          : status === 503 ? 'Check your connection' : 'account');
+        expect(page.textContent).toContain('Back to interviews');
+        expect(page.textContent?.includes('Retry loading conversation')).toBe(status !== 404);
+        expect(page.querySelector('.response-form')).toBeNull();
+      });
+    }
+});
 
 describe('Interviews', () => {
   const url = 'https://api.example.com/api/chat';
@@ -23,6 +124,7 @@ describe('Interviews', () => {
       ],
     });
     http = TestBed.inject(HttpTestingController);
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
   });
 
   afterEach(() => http.verify());
