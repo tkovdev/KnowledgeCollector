@@ -217,6 +217,60 @@ describe('Interviews', () => {
         .toEqual(['What would you like to share?', 'A useful answer', 'Thank you.']);
     });
 
+  it('rejects whitespace-only responses', () => {
+    const fixture = TestBed.createComponent(Interviews);
+    fixture.detectChanges();
+    http.expectOne(url).flush(sessions);
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    page.querySelector<HTMLButtonElement>('.sessions button')!.click();
+    http.expectOne(`${url}/${sessions[0].id}`).flush({ messages: [] });
+    fixture.detectChanges();
+
+    const textarea = page.querySelector<HTMLTextAreaElement>('#interview-response')!;
+    textarea.value = ' \n\t ';
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    fixture.detectChanges();
+    const form = page.querySelector<HTMLFormElement>('.response-form')!;
+    expect(form.querySelector<HTMLButtonElement>('button')!.disabled).toBe(true);
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    http.expectNone(request => request.url === url && request.method === 'PATCH');
+    expect(fixture.componentInstance.draft()).toBe(' \n\t ');
+  });
+
+  it('prevents duplicate submissions and retains the draft when sending fails', () => {
+    const fixture = TestBed.createComponent(Interviews);
+    fixture.detectChanges();
+    http.expectOne(url).flush(sessions);
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    page.querySelector<HTMLButtonElement>('.sessions button')!.click();
+    http.expectOne(`${url}/${sessions[0].id}`).flush({ messages: [] });
+    fixture.detectChanges();
+
+    const textarea = page.querySelector<HTMLTextAreaElement>('#interview-response')!;
+    textarea.value = 'My answer';
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    fixture.detectChanges();
+    const form = page.querySelector<HTMLFormElement>('.response-form')!;
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    fixture.detectChanges();
+    expect(page.querySelector('[role="status"]')?.textContent).toContain('Sending');
+    expect(textarea.disabled).toBe(true);
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+
+    const submissions = http.match(request => request.url === url && request.method === 'PATCH');
+    expect(submissions).toHaveLength(1);
+    expect(submissions[0].request.body).toEqual({ sessionId: sessions[0].id, message: 'My answer' });
+    submissions[0].flush('Unavailable', { status: 503, statusText: 'Unavailable' });
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.startState()).toBe('send-error');
+    expect(fixture.componentInstance.draft()).toBe('My answer');
+    expect(page.querySelector('[role="alert"]')?.textContent).toContain('draft is still here');
+    expect(page.querySelector<HTMLTextAreaElement>('#interview-response')!.value).toBe('My answer');
+  });
+
   it('does not resend a successful response when only the history refresh fails', () => {
       const fixture = TestBed.createComponent(Interviews);
       fixture.detectChanges();
